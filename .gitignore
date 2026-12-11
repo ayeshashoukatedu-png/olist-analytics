@@ -38,6 +38,8 @@ reports/csv/*
 reports/figures/*
 reports/*.xlsx
 reports/*.pdf
+!reports/csv/.gitkeep
+!reports/figures/.gitkeep
 
 # --- OS / editor ---
 .DS_Store
