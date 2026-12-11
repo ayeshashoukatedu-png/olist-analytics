@@ -1,11 +1,11 @@
-ï»¿# What each phase delivered
+# What each phase delivered
 
-## Phase 1 â€” Dataset selection (done)
+## Phase 1 — Dataset selection (done)
 
 Nine Olist CSVs identified and downloaded. Provenance and checksums in
 `data/raw/README.md`.
 
-## Phase 2 â€” Inspection and schema
+## Phase 2 — Inspection and schema
 
 Profiled all nine files. Findings:
 - 99,441 customers, 32,951 products, 99,441 orders, 112,650 line items,
@@ -13,11 +13,11 @@ Profiled all nine files. Findings:
 - `customer_zip_code_prefix` must be TEXT (leading zeros on 24.1% of rows).
 - `product_category_name` cannot be an FK on `products` because 2 of 73
   categories have no translation row.
-- `order_reviews.review_id` is not unique â€” PK is `(review_id, order_id)`.
+- `order_reviews.review_id` is not unique — PK is `(review_id, order_id)`.
 
 Deliverable: `sql/schema.sql`, `docs/schema.md`.
 
-## Phase 3 â€” Database and ingestion
+## Phase 3 — Database and ingestion
 
 `python run.py` builds `data/olist.db` from the nine CSVs in
 FK-dependency order. After load, `PRAGMA foreign_key_check` reports zero
@@ -39,9 +39,9 @@ Real-data results (2026-12-11):
 | order_reviews | 99,224 |
 | **total** | **1,550,922** |
 
-## Phase 4 â€” SQL analytics
+## Phase 4 — SQL analytics
 
-16 queries in `sql/queries/`. Full list in `sql/queries/` â€” each file
+16 queries in `sql/queries/`. Full list in `sql/queries/` — each file
 contains its own purpose, assumptions, and validation note.
 
 Top output (2026-12-11):
@@ -55,10 +55,10 @@ Top output (2026-12-11):
 | computers_accessories | 7,827 | R$ 911,954.32 |
 
 Query 16 (`16_untranslated_categories.sql`) identifies the two categories
-in `products` that have no English translation â€” this is the answer to
+in `products` that have no English translation — this is the answer to
 the open Phase 1 question. Both are recorded in `docs/decisions.md`.
 
-## Phase 5 â€” Python processing
+## Phase 5 — Python processing
 
 `src/cleaning.py` handles timestamp parsing, text normalization, and
 `total_item_value` derivation. `src/quality.py` runs five audits per
@@ -75,7 +75,7 @@ are dropped.** Quality audit results from the 2026-12-11 run:
 | deliveries before purchases | 0 |
 | rows dropped | 0 |
 
-## Phase 6 â€” Anomaly detection
+## Phase 6 — Anomaly detection
 
 Five detectors (`zscore`, `iqr`, `mad`, `isolation_forest`, `lof`)
 produce per-detector scores and a consensus flag. Consensus rule:
@@ -86,7 +86,7 @@ Observed on 99,441 orders (2026-12-11): **6,072 flagged (6.11%)**.
 Full method table, vote distribution, and known limitations in
 `docs/anomalies.md`.
 
-## Phase 7 â€” Reporting
+## Phase 7 — Reporting
 
 Every run produces:
 - 16 analytics CSVs in `reports/csv/`
@@ -95,18 +95,18 @@ Every run produces:
 - 9 figures in `reports/figures/`
 - 1 PDF report (`reports/Olist_Report.pdf`)
 
-## Phase 8 â€” Testing and optimization
+## Phase 8 — Testing and optimization
 
-**20 pytest tests** â€” all passing. Coverage:
+**20 pytest tests** — all passing. Coverage:
 
 | File | Tests |
 |---|---|
-| `test_ingest.py` | 4 â€” leading zeros, FK integrity, idempotent refusal, force rebuild |
-| `test_cleaning.py` | 4 â€” timestamp parsing, status normalization, derived columns, feature build |
-| `test_anomalies.py` | 6 â€” one per detector + runner consensus rule |
-| `test_reporting.py` | 4 â€” CSV, Excel, charts, PDF |
-| `test_pipeline.py` | 1 â€” end-to-end on tiny fixtures |
-| `test_analytics.py` | 1 â€” every query executes on populated DB |
+| `test_ingest.py` | 4 — leading zeros, FK integrity, idempotent refusal, force rebuild |
+| `test_cleaning.py` | 4 — timestamp parsing, status normalization, derived columns, feature build |
+| `test_anomalies.py` | 6 — one per detector + runner consensus rule |
+| `test_reporting.py` | 4 — CSV, Excel, charts, PDF |
+| `test_pipeline.py` | 1 — end-to-end on tiny fixtures |
+| `test_analytics.py` | 1 — every query executes on populated DB |
 
 **11 performance indexes** in `sql/indexes.sql`, applied to
 `data/olist.db` on each run.
@@ -138,9 +138,9 @@ Per-query benchmark (`python scripts/benchmark_queries.py`):
 | **total** | **45,275.29** | **all ok** |
 
 Slowest 3:
-1. `07_state_order_distribution` â€” 9.7 s
-2. `13_repeat_customers` â€” 6.6 s
-3. `15_cohort_retention` â€” 5.6 s
+1. `07_state_order_distribution` — 9.7 s
+2. `13_repeat_customers` — 6.6 s
+3. `15_cohort_retention` — 5.6 s
 
 All queries execute successfully against the real 1.55M-row database
 with the 11 indexes in `sql/indexes.sql` applied.
