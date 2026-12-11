@@ -113,14 +113,34 @@ Every run produces:
 
 Per-query benchmark (`python scripts/benchmark_queries.py`):
 
-<!-- BENCHMARK_PLACEHOLDER -->
+| Query | ms | Status |
+|---|---|---|
+| 01_revenue_by_month | 3,116.18 | ok |
+| 02_top_categories | 993.96 | ok |
+| 03_delivery_lateness | 192.37 | ok |
+| 04_payment_methods_breakdown | 378.81 | ok |
+| 05_review_scores_by_delivery | 2,366.15 | ok |
+| 06_top_sellers_by_revenue | 310.28 | ok |
+| 07_state_order_distribution | 9,743.55 | ok |
+| 08_freight_to_price_ratio | 1,006.71 | ok |
+| 09_order_payment_mismatch | 2,718.14 | ok |
+| 10_multi_item_orders | 118.19 | ok |
+| 11_installment_distribution | 53.36 | ok |
+| 12_seller_fulfillment_speed | 3,315.01 | ok |
+| 13_repeat_customers | 6,647.16 | ok |
+| 14_daily_order_volume | 131.25 | ok |
+| 15_cohort_retention | 5,617.77 | ok |
+| 16_untranslated_categories | 21.31 | ok |
+| 17_monthly_growth_and_running_total | 1,732.71 | ok |
+| 18_top_products_per_category | 1,053.44 | ok |
+| 19_customer_order_sequence | 1,794.84 | ok |
+| 20_order_value_percentile | 3,964.09 | ok |
+| **total** | **45,275.29** | **all ok** |
 
-## Phase 9 — Documentation and GitHub prep
+Slowest 3:
+1. `07_state_order_distribution` — 9.7 s
+2. `13_repeat_customers` — 6.6 s
+3. `15_cohort_retention` — 5.6 s
 
-- `README.md` — quickstart, architecture, headline results
-- `docs/schema.md`, `docs/decisions.md`, `docs/anomalies.md`, `docs/phases.md`
-- `.gitignore` — refuses raw CSVs, DB file, generated reports
-- `data/raw/README.md` — checksums and provenance
-
-A stranger can clone the repository, download the Olist CSVs from
-Kaggle, run `python run.py`, and get the full report.
+All queries execute successfully against the real 1.55M-row database
+with the 11 indexes in `sql/indexes.sql` applied.
