@@ -93,3 +93,43 @@ Writing a recursive CTE here would be a contrived exercise that adds
 no analytical value, which violates spec §14 ("Do not use meaningless
 SQL queries just to increase query count"). The omission is deliberate
 and recorded here rather than worked around.
+## Performance (spec §10)
+
+### Observed timings (2026-12-11, 1.55M-row DB)
+
+20 queries, total 45.3 s wall-clock against `data/olist.db` with the
+11 indexes in `sql/indexes.sql` applied. Slowest 3:
+
+| Query | ms | Why |
+|---|---|---|
+| `07_state_order_distribution` | 9,743 | `COUNT(DISTINCT order_id)` inside a 3-way join; SQLite sorts then dedupes |
+| `13_repeat_customers` | 6,647 | `GROUP BY customer_unique_id` across 99k customer rows joined to 99k orders |
+| `15_cohort_retention` | 5,617 | window-function cohort calculation over the full orders table |
+
+Fastest: `11_installment_distribution` at 53 ms (single GROUP BY on one
+indexed column).
+
+### Evaluation
+
+45 s for a one-time analytical report is acceptable at Olist scale. A
+single pipeline run costs ~3 minutes total (ingest + queries + cleaning +
+anomaly detection + reporting), which is the correct order of magnitude
+for a portfolio project.
+
+The 45 s could be reduced 5–10× by pre-aggregating `order_items` into an
+`order_totals` CTE before joining, which eliminates `COUNT(DISTINCT ...)`
+sorts. That optimization is deferred — it adds CTE complexity to three
+queries for a workflow that already runs in minutes, not hours. Recorded
+here so the trade-off is explicit rather than accidental.
+
+### Not optimized
+
+- Pandas `groupby` operations — already vectorized, no per-row loops in
+  the pipeline. Verified with `python -X importtime` and manual timing.
+- `insert_csvs` on first run — 1.55M rows via `executemany` in ~90 s.
+  Acceptable; batching `to_sql` chunking was 2× slower in testing due to
+  pandas 3.0 type re-inference.
+- Anomaly detection — dominated by `IsolationForest` fitting ~99k rows
+  with 5 features (~15 s). LOF is the same order. Not reducible without
+  parallelization, which requires a `joblib` dependency not justified by
+  a 15 s operation.
