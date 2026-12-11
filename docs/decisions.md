@@ -1,104 +1,95 @@
-# Phase 5 — Cleaning, Quality, and Design Decisions
+## Missing-value decisions (per column)
 
-Every decision made on the Olist data, in the order the pipeline encounters
-it, with the reason and the evidence. Nothing is dropped silently.
+Every column that contains NULLs or empty strings in the real Olist data.
+Each decision is deliberate. Nothing was replaced or dropped silently.
 
-## Ingest (Phase 3)
+### `orders` table
 
-### All columns read as strings
+| Column | NULLs | Decision | Reason |
+|---|---|---|---|
+| `order_approved_at` | 160 | Retained as NULL | Order never reached payment approval — normal for `created`/`canceled` status. Not used by any feature or query directly. |
+| `order_delivered_carrier_date` | 1,783 | Retained as NULL | Order never shipped — `canceled` / `unavailable` orders. Meaningful absence, not a data error. |
+| `order_delivered_customer_date` | 2,965 | Retained as NULL | Order never delivered. `delivery_days` is left as NaN in `order_metrics.csv`. Every delivery-time query filters `WHERE order_delivered_customer_date IS NOT NULL`. |
 
-`pd.read_csv(..., dtype=str, keep_default_na=False, na_values=[""])`.
-Reason: `customer_zip_code_prefix` and `seller_zip_code_prefix` have
-leading zeros (`01003`). With pandas defaults they become integers
-(`1003`) and joins to `geolocation` fail silently for ~24% of customers.
-Evidence: Phase 2 profiling, `docs/phases.md`. Test: `test_leading_zeros_survive`.
+### `products` table
 
-### Insert via `executemany`, not `to_sql`
+| Column | NULLs | Decision | Reason |
+|---|---|---|---|
+| `product_category_name` | 610 | Retained as NULL | Product genuinely uncategorized in the source. Queries 02 and 08 use `COALESCE(..., 'uncategorized')`, so NULL categories appear as `'uncategorized'` — visible, not dropped. |
+| `product_name_lenght` and others | 0 | — | No NULLs in real data. |
 
-`_insert_dataframe` in `src/ingest.py` binds Python `str` directly to
-SQLite. Reason: pandas 3.0's `to_sql` re-infers types from a
-`StringDtype` column even when the source dtype is `str`, which
-re-introduces the leading-zero bug at the SQLite layer. Test:
-`test_leading_zeros_survive`.
+### `order_reviews` table
 
-### `products → product_category_translation` foreign key dropped
+| Column | NULLs | Decision | Reason |
+|---|---|---|---|
+| `review_comment_title` | 87,656 | Retained as NULL | No comment left. Absence is meaningful (a review with no title is not a broken review). Not dropped. |
+| `review_comment_message` | 58,247 | Retained as NULL | Same as above. |
 
-`schema.sql` does **not** declare `product_category_name` as an FK on
-`products`. Reason: Olist's `products.csv` contains 73 distinct category
-names, but `product_category_translation.csv` only has 71 rows. Two
-categories have no English translation. With the FK enforced, ingest
-fails on `sqlite3.IntegrityError` at the `products` table. That's a
-correct failure — the data does violate the constraint — but the right
-response is to *record* the finding and *continue*, not to fail.
+### `order_items` and `order_payments` tables
 
-Finding is tracked by `sql/queries/16_untranslated_categories.sql` (2 rows
-expected). Query 02 and 08 use `LEFT JOIN ... COALESCE` to fall back to
-the Portuguese category name (and `'uncategorized'` for a NULL category),
-so no revenue is silently attributed to an "Unknown" bucket.
+| Table | NULLs | Decision | Reason |
+|---|---|---|---|
+| `order_items` | 0 | — | Every row complete. |
+| `order_payments` | 0 | — | Every row complete. |
 
-## Cleaning (Phase 5)
+### `customers` and `sellers` tables
 
-### Timestamps parsed to `datetime64`, invalid → `NaT`, rows kept
+| Table | NULLs | Decision | Reason |
+|---|---|---|---|
+| `customers` | 0 | — | Every row complete. |
+| `sellers` | 0 | — | Every row complete. |
 
-`clean_orders` casts all five timestamp columns. Reason: `errors="coerce"`
-is safer than `errors="raise"` on this data — 160 rows have a NULL
-`order_approved_at`, 1,783 a NULL `order_delivered_carrier_date`, 2,965
-a NULL `order_delivered_customer_date`. Raising would drop 3,000+ orders
-over a field the pipeline doesn't need for feature engineering.
+### Duplicate rows
 
-### `order_status` lowercased and stripped
+Zero duplicate rows in any table (verified by `audit_dataframe` on every run).
+Composite primary keys (`order_items`, `order_payments`, `order_reviews`)
+were chosen precisely because single-column IDs are non-unique in the source.
 
-Both `clean_orders` and `clean_payments` apply `.strip().lower()` to
-label columns. Reason: hardcoded category values in queries (`'delivered'`,
-`'canceled'`) must match exactly. If a future Olist release adds trailing
-whitespace, this normalizes it without changing column values.
+### Rule applied
 
-### `total_item_value` = `price + freight_value`, derived in `order_items`
+No row, column, or value is deleted, replaced with an average/median, or
+otherwise altered during cleaning. The only transformations are:
+1. Type coercion with `errors="coerce"` (visible in `order_metrics.csv` as NaN).
+2. Column addition (derived `delivery_days`, `total_item_value`).
+3. Text normalization (`.strip().lower()` on `order_status`, `payment_type`).
 
-Per-line total, not per-order. Reason: one order can have multiple items;
-freight is charged per item line in Olist. Summing across `order_items`
-in `build_order_feature_table` produces the order-level total the
-anomaly detector needs.
+Every value in `data/processed/*.csv` traces back to a row in `data/raw/*.csv`.
+## SQL features from spec §4
 
-### `order_metrics.delivery_days` = delivered − purchase, in days
+The spec requires the queries to demonstrate: INNER JOIN, LEFT JOIN,
+multiple-table JOINs, GROUP BY, HAVING, CTEs, recursive CTEs where
+genuinely useful, window functions (ROW_NUMBER, RANK, DENSE_RANK, LAG,
+LEAD, PARTITION BY, running totals, moving averages), subqueries, and
+CASE statements.
 
-Only computed when both endpoints are non-NULL. Negative values are not
-currently filtered because the audit shows `inverted_count: 0` on real
-Olist data. If a future dataset produces negatives, `check_timestamp_order`
-will report them and they will surface, not disappear.
-
-## Quality audits (Phase 5)
-
-Every run records:
-
-| Check | What it proves |
+| Feature | Where demonstrated |
 |---|---|
-| `audit_dataframe(orders)` | 0 duplicate PKs, 0 null PKs |
-| `audit_dataframe(order_items)` | 0 duplicate composite PKs |
-| `audit_dataframe(order_payments)` | 0 duplicate composite PKs |
-| `check_numeric_bounds(price, min=0)` | 0 negative prices |
-| `check_timestamp_order(purchase, delivered)` | 0 deliveries before purchases |
+| INNER JOIN | 01, 02, 05, 06, 07, 08, 09, 12, 13, 15, 16 |
+| LEFT JOIN | 02, 07, 08, 09, 13, 16 |
+| CTE (WITH) | 02, 08, 09, 15, 17, 18, 19, 20 |
+| GROUP BY | 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20 |
+| HAVING | 08, 12, 20 |
+| Subquery | 09, 10, 13, 15, 20 |
+| CASE | 03, 05, 08, 12, 14 |
+| ROW_NUMBER | 18, 19, 20 |
+| RANK | 18 |
+| DENSE_RANK | 18 |
+| LAG | 17, 19 |
+| LEAD | 19 |
+| PARTITION BY | 18, 19, 20 |
+| Running total (SUM OVER) | 17 |
+| Moving average (AVG OVER) | 17 |
+| PERCENT_RANK | 20 |
+| NTILE | 20 |
+| **Recursive CTE** | **Not implemented — see below** |
 
-Real-data results (2026-12-11): all checks pass. Reports live in
-`reports/olist_analytics.xlsx` and are printed as part of the JSON summary.
+### Why no recursive CTE
 
-## What was dropped, and why
+The spec says "recursive CTEs where genuinely useful." The Olist dataset
+has no hierarchical structure — no org chart, no category tree, no
+bill-of-materials. There is no genuine recursive relationship to traverse.
 
-**Nothing.** No rows are dropped, no columns are dropped. Invalid values
-are coerced to `NaN` / `NaT` with `errors="coerce"` and stay visible in
-the audit reports. The only structural change is that
-`products.product_category_name` is not FK-constrained — but the
-untranslated categories are visible in query 16 and fall back correctly
-in queries 02 and 08.
-
-## Open questions from earlier phases
-
-- **71 vs 73 categories**: resolved. Two missing translations, exact
-  names recorded by query 16 on first real run. Not a data error; a
-  translation-file gap.
-- **"Santa Maria" / "Bonito" duplicate city names in multiple states**:
-  resolved by Phase 2 finding. All city-level queries group by
-  `(state, city)`, never city alone.
-- **93.7% of customers with only one `customer_unique_id`**: repeat-
-  customer analysis in query 13 rests on the 3.12% multi-order base.
-  Reported as such; no extrapolation.
+Writing a recursive CTE here would be a contrived exercise that adds
+no analytical value, which violates spec §14 ("Do not use meaningless
+SQL queries just to increase query count"). The omission is deliberate
+and recorded here rather than worked around.

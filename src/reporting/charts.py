@@ -1,4 +1,7 @@
 from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")   # headless backend; must be set before pyplot import
 import matplotlib.pyplot as plt
 import pandas as pd
 

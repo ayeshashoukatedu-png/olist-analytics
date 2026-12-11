@@ -11,16 +11,20 @@ every one of the 99,441 orders in the Olist dataset.
 | Z-score | max abs z across features | `threshold=3.0` | `zscore` |
 | IQR | distance outside 1.5×IQR fences | `multiplier=1.5` | `iqr` |
 | MAD | modified z-score (0.6745 consistency) | `threshold=3.5` | `mad` |
+| Rolling window | deviation from trailing mean, no leakage | `window=30, threshold=3.0, min_window=7` | `rolling_window` |
+| Percentage change | pct move from trailing baseline | `window=7, threshold_pct=50, min_window=3` | `pct_change` |
 | IsolationForest | 100 trees, contamination 5% | `contamination=0.05, random_state=42` | `isolation_forest` |
-**3. LOF jitter (1e-6) + scoped warning suppression.** Sklearn's LOF
-warns on duplicate *distance-matrix entries*, not duplicate features.
-Olist has many exact-duplicate feature vectors (single-item, low-price,
-standard-freight orders), which we break with 1e-6 Gaussian jitter —
-~10⁶ times smaller than the cheapest Olist price (0.85 BRL), so anomaly
-ranking is unaffected. But at 99,441 rows × 50 neighbours = ~5M distances,
-bit-identical float64 collisions persist regardless of jitter or
-`n_neighbors`, because they arise between *distant* row pairs, not between
-the jittered duplicates. The warning is therefore a false positive at this
-scale. It is suppressed with a **scoped** `warnings.catch_warnings()` around
-`fit_predict` only — no global `filterwarnings`. Verified safe: flag counts
-are stable across runs (6074 → 6072, within boundary-flip noise).
+| LOF | local density deviation, 50 neighbours | `n_neighbors=50, contamination=0.05` | `lof` |
+
+## Consensus rule
+
+An order is `is_flagged = True` when **both**:
+
+1. `anomaly_vote_count >= 3` — at least three of the **seven** detectors flag it
+2. `overall_severity != "low"` — consensus score is at least medium
+
+Constants live in `src/anomalies/runner.py`:
+
+```python
+CONSENSUS_VOTE_THRESHOLD = 3
+MIN_SEVERITY_RANK = 2   # 1=low, 2=medium, 3=high, 4=critical
